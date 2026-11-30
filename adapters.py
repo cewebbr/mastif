@@ -108,9 +108,13 @@ class HuggingFaceAdapter(BaseAdapter):
         """
         self._model_name = model_name
         self.api_key = api_key or os.getenv("HF_TOKEN")
-        self.client = InferenceClient(model=model_name, token=self.api_key, provider="auto")
         config = ConfigExpert.get_instance()
-        self.timeout = config.get("timeout", 30)  # Default 30 seconds
+        self.timeout = config.get("timeout", 30)
+        self.client = openai.OpenAI(
+            base_url="https://router.huggingface.co/v1",
+            api_key=self.api_key,
+            timeout=self.timeout,
+        )
     
     def _call_with_timeout(self, func, *args, **kwargs):
         """Call a function with timeout using signal."""

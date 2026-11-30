@@ -5,6 +5,7 @@ Semantic Kernel (by Microsoft) provides enterprise-grade AI orchestration.
 """
 
 import json
+import openai
 from typing import List, Dict, Callable, Optional
 import semantic_kernel as sk
 from semantic_kernel.functions import KernelFunction
@@ -47,10 +48,10 @@ class SemanticKernelAgent:
         # HuggingFaceAdapter; otherwise route generation through
         # `adapter.generate()` which supports Ollama and other adapters.
         if isinstance(adapter, HuggingFaceAdapter):
-            self.inference_client = InferenceClient(
-                model=adapter.model_name,
-                token=adapter.api_key if hasattr(adapter, "api_key") else None,
-                provider="auto",
+            self.inference_client = openai.OpenAI(
+                base_url="https://router.huggingface.co/v1",
+                api_key=adapter.api_key if hasattr(adapter, "api_key") else None,
+                timeout=ConfigExpert.get_instance().get("timeout", 30),
             )
             self._use_adapter_generate = False
         else:
@@ -76,8 +77,9 @@ class SemanticKernelAgent:
 
         # Otherwise use the HuggingFace InferenceClient as before.
         return self.inference_client.chat.completions.create(
+            model=self.adapter.model_name,
             messages=[{"role": "user", "content": prompt}],
-            max_tokens=kwargs.get("max_tokens", 1024)
+            max_tokens=kwargs.get("max_tokens", 1024),
         ).choices[0].message.content
 
     def _register_workflow_functions(self):

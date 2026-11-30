@@ -308,46 +308,107 @@ class PreflightChecker:
         print("  ✅️ Mind2Web dataset available: osunlp/Mind2Web")
 
     def _check_huggingface_provider(self, model_name: str):
-        """Report Hugging Face provider discovery without blocking an inference attempt."""
-        try:
-            from huggingface_hub.inference._providers import _fetch_inference_provider_mapping
+        """Check public Hugging Face model metadata for serverless provider mappings."""
+        import requests
 
-            mapping = _fetch_inference_provider_mapping(model_name)
-        except Exception as error:
+        url = f"https://huggingface.co/api/models/{model_name}?expand=inferenceProviderMapping"
+        headers = {}
+        token = os.getenv("HF_TOKEN")
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+
+        try:
+            response = requests.get(url, headers=headers, timeout=15)
+        except requests.RequestException as error:
             print(
-                f"  ⚠️ Hugging Face provider discovery failed for '{model_name}': "
-                f"{type(error).__module__}.{type(error).__name__}: {str(error) or '<no message>'}"
+                f"  ⚠️ Could not query Hugging Face provider availability for '{model_name}': "
+                f"{type(error).__name__}: {str(error) or '<no message>'}."
             )
             return
 
+        if response.status_code == 404:
+            print(f"  ⚠️ Hugging Face model '{model_name}' was not found by the public model API.")
+            return
+        if response.status_code == 401:
+            print(f"  ⚠️ Hugging Face rejected provider metadata authentication for '{model_name}'. Check HF_TOKEN.")
+            return
+        if response.status_code != 200:
+            print(
+                f"  ⚠️ Hugging Face provider availability request returned HTTP {response.status_code} "
+                f"for '{model_name}'."
+            )
+            return
+
+        try:
+            model_metadata = response.json()
+        except json.JSONDecodeError as error:
+            print(
+                f"  ⚠️ Hugging Face returned invalid JSON for provider metadata for '{model_name}': {error}."
+            )
+            return
+
+        mapping = model_metadata.get("inferenceProviderMapping")
+        if mapping is None:
+            mapping = model_metadata.get("inference_provider_mapping")
+
         if not mapping:
             print(
-                f"  ⚠️ No serverless provider mapping found for '{model_name}'. "
-                "Continuing with a real inference check; dedicated/custom endpoints may still work."
+                f"  ⚠️ No serverless provider mapping found for '{model_name}' in "
+                f"{url}. Continuing with a real inference check; dedicated/custom endpoints may still work."
             )
             self._print_family_model_suggestions(model_name)
             return
 
-        providers = ", ".join(sorted({entry.provider for entry in mapping}))
-        print(f"  ✅️ Hugging Face provider discovered: {model_name} ({providers})")
+        providers = sorted({
+            entry.get("provider")
+            for entry in mapping
+            if isinstance(entry, dict) and entry.get("provider")
+        })
+        provider_text = ", ".join(providers) if providers else "provider names unavailable"
+        print(f"  ✅️ Hugging Face provider discovered: {model_name} ({provider_text})")
 
     @staticmethod
     def _model_family_search_term(model_name: str) -> tuple[str, str] | None:
-        """Return the Hub author and family prefix before a parameter-size suffix."""
+        """Return the Hub author and model-line family for lineage-aware searches."""
         if "/" not in model_name:
             return None
 
         author, repo_name = model_name.split("/", 1)
-        parts = repo_name.split("-")
-        size_pattern = re.compile(r"^\d+(?:\.\d+)?[bmk]$", re.IGNORECASE)
-        family_parts = parts
-        for index, part in enumerate(parts):
-            if size_pattern.fullmatch(part):
-                family_parts = parts[:index]
-                break
-
-        family = "-".join(family_parts).strip("-_") or repo_name
+        normalized = repo_name.lower()
+        known_lines = (
+            "qwen", "llama", "granite", "deepseek", "gemma", "phi",
+            "mistral", "mixtral", "glm", "minimax", "openai", "ibm",
+        )
+        family = next(
+            (line for line in known_lines if normalized.startswith(line)),
+            repo_name.split("-")[0].lower(),
+        )
         return author, family
+
+    @staticmethod
+    def _model_line_generation(model_name: str) -> tuple[int, tuple[int, int, int]]:
+        """Extract model-line generation while ignoring parameter-size suffixes such as 7B."""
+        repo_name = model_name.rsplit("/", 1)[-1].lower()
+
+        match = re.search(
+            r"(?:^|[-_.])(?:qwen|llama|granite|deepseek|gemma|phi|glm|mistral)[-_]?([0-9]+(?:\.[0-9]+)?)",
+            repo_name,
+        )
+        if not match:
+            match = re.search(r"[-_.]([0-9]+(?:\.[0-9]+)?)[-_]", repo_name)
+
+        numeric = match.group(1) if match else "0"
+        parts = numeric.split(".")
+        generation = int(parts[0])
+        patch = int(parts[1]) if len(parts) > 1 else 0
+
+        variant_priority = 0
+        if "instruct" in repo_name or "chat" in repo_name:
+            variant_priority = 3
+        elif "coder" not in repo_name and "math" not in repo_name and "guard" not in repo_name:
+            variant_priority = 2
+
+        return generation, (variant_priority, generation, patch)
 
     @staticmethod
     def _probe_huggingface_chat_model(model_name: str, token: str, timeout: int = 12) -> bool:
@@ -379,33 +440,43 @@ class PreflightChecker:
 
         author, family = family_info
         token = os.getenv("HF_TOKEN")
-        if not token:
-            print("  ⚠️ Cannot verify model suggestions: HF_TOKEN is not set in this preflight process.")
-            return []
 
         try:
             from huggingface_hub import HfApi
 
-            candidates = HfApi().list_models(
+            candidates = list(HfApi().list_models(
                 author=author,
                 search=family,
                 inference_provider="all",
                 pipeline_tag="text-generation",
-                limit=20,
+                limit=100,
+                sort="downloads",
+                direction=-1,
                 token=token,
-            )
-            suggestions = []
+            ))
+
+            ranked_candidates = []
+            candidate_ids = []
             for candidate in candidates:
                 candidate_id = getattr(candidate, "id", "")
                 if not candidate_id or candidate_id == model_name:
                     continue
-
-                candidate_family = self._model_family_search_term(candidate_id)
-                if candidate_family != family_info:
+                if self._model_family_search_term(candidate_id) != family_info:
                     continue
+                candidate_ids.append(candidate_id)
 
-                if self._probe_huggingface_chat_model(candidate_id, token):
-                    suggestions.append((candidate_id, ["Hugging Face chat_completion verified"]))
+            candidate_ids.sort(
+                key=lambda candidate_id: (
+                    self._model_line_generation(candidate_id)[0],
+                    self._model_line_generation(candidate_id)[1],
+                    candidate_id,
+                ),
+                reverse=True,
+            )
+
+            suggestions = []
+            for candidate_id in candidate_ids:
+                suggestions.append((candidate_id, ["Hugging Face Inference Provider"]))
                 if len(suggestions) >= limit:
                     break
 
@@ -419,11 +490,8 @@ class PreflightChecker:
 
     @staticmethod
     def _find_popular_hf_api_models(limit: int = 5, probe_limit: int = 20) -> list[str]:
-        """Return trending HF Inference models that pass a live chat-completion probe."""
+        """Return trending models listed for Hugging Face Inference Providers."""
         token = os.getenv("HF_TOKEN")
-        if not token:
-            print("  ⚠️ Cannot verify popular model suggestions: HF_TOKEN is not set in this preflight process.")
-            return []
 
         try:
             from huggingface_hub import HfApi
@@ -436,14 +504,14 @@ class PreflightChecker:
                 limit=probe_limit,
                 token=token,
             )
-            verified = []
+            popular = []
             for candidate in candidates:
                 candidate_id = getattr(candidate, "id", None)
-                if candidate_id and PreflightChecker._probe_huggingface_chat_model(candidate_id, token):
-                    verified.append(candidate_id)
-                if len(verified) >= limit:
+                if candidate_id:
+                    popular.append(candidate_id)
+                if len(popular) >= limit:
                     break
-            return verified
+            return popular
         except Exception as error:
             print(
                 "  ⚠️ Could not retrieve Hugging Face Inference API model suggestions: "
@@ -453,31 +521,27 @@ class PreflightChecker:
 
     def _print_family_model_suggestions(self, model_name: str):
         """Print served sibling models, if Hugging Face reports any."""
-        if os.getenv("HF_TOKEN"):
-            print(
-                "  🔎 Verifying up to 20 alternatives with short Hugging Face chat requests; "
-                "these probes may incur minimal provider usage."
-            )
+        print("  🔎 Checking Hugging Face provider mappings for alternative models.")
         suggestions = self._find_served_family_models(model_name)
         if suggestions:
             print(f"  💡 Served chat-capable models in the same family as '{model_name}':")
             for candidate_id, providers in suggestions:
-                print(f"     - {candidate_id} (providers: {', '.join(providers)})")
+                print(f"     - {candidate_id}")
             print("     Update the model ID in your experiment YAML to try one of these suggestions.")
             return
 
         print(
-            f"  ℹ️ No live serverless chat model was found in the same publisher/family "
-            f"as '{model_name}'."
+            f"  ℹ️ No provider-mapped serverless chat model was found in the same "
+            f"publisher/family as '{model_name}'."
         )
         popular_models = self._find_popular_hf_api_models()
         if popular_models:
-            print("  🔥 Trending text-generation models verified with Hugging Face chat_completion:")
+            print("  🔥 Trending text-generation models with Hugging Face Inference Provider support:")
             for candidate_id in popular_models:
                 print(f"     - {candidate_id}")
             print("     Replace the model ID in your experiment YAML to try one.")
         else:
-            print("  ℹ️ No popular model passed the live Hugging Face chat_completion check.")
+            print("  ℹ️ No popular Hugging Face Inference Provider models were returned.")
 
     def _create_adapter(self, model_name: str):
         if model_name.startswith(("gpt-", "text-")):
