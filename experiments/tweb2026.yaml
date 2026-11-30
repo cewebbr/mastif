@@ -12,6 +12,8 @@ test_mode: "mind2web"  # Options: "mind2web", "standard"
 
 # Any model ID listed here must be available on HuggingFace, OpenAI, or Antrhropic.
 # IMPORTANT: If tool use is expected in the tasks, make sure to use models that support it (e.g., DeepSeek, GPT-4o, etc.)
+# When selecting Hugging Face models, please make sure that there are available inference providers for the selected models.
+# Reffer to https://huggingface.co/inference/models to check if the model has inference providers.
 models:     
   # Baseline behavior
   # - id: "mistralai/Mistral-7B-Instruct-v0.1" # https://arxiv.org/abs/2310.06825

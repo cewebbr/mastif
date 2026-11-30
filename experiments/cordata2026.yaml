@@ -9,8 +9,10 @@ max_tool_rounds: 5        # Max tool execution rounds per generate() call (defau
 requests_soft_limit: 1000 # Requires user confirmation if exceeded
 test_mode: "standard"  # Options: "mind2web", "standard"
 
-# Any model ID listed here must be available on HuggingFace or OpenAI
+# Any model ID listed here must be available on inference providers.
 # IMPORTANT: If tool use is expected in the tasks, make sure to use models that support it (e.g., DeepSeek, GPT-4o, etc.)
+# When selecting Hugging Face models, please make sure that there are inference providers for the studied models.
+# Reffer to https://huggingface.co/inference/models to check if the model has inference providers.
 models:
   # - id: "gpt-4o"
   # - id: "meta-llama/Llama-3.3-70B-Instruct"

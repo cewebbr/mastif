@@ -66,6 +66,8 @@ requests_soft_limit: 1000 # Prompts for confirmation if total API calls exceed t
 # Prefix OpenAI models with "gpt-". All others are treated as HuggingFace models.
 # TIP: Test models independently with a small number of tasks before scaling up to larger benchmarks.
 # IMPORTANT: If you want to study tool use, make sure to select models that support tool use by agents (e.g., DeepSeek, GPT-4o, etc.)
+# When selecting Hugging Face models, please make sure that there are available inference providers for the selected models.
+# Reffer to https://huggingface.co/inference/models to check if the model has inference providers.
 # -----------------------------------------------------------------------------
 
 models:

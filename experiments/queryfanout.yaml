@@ -11,6 +11,8 @@ timeout: 60               # Higher timeout for metasearch aggregation
 requests_soft_limit: 500
 test_mode: "standard"
 
+# When selecting Hugging Face models, please make sure that there are available inference providers for the selected models.
+# Reffer to https://huggingface.co/inference/models to check if the model has inference providers.
 models:
   # Baseline
   - id: "qcwind/qwen2.5-7B-instruct-Q4_K_M:latest" # Ollama id -- Strong tool-use capabilities for effective fan-out research

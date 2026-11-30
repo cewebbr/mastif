@@ -12,9 +12,11 @@ test_mode: "standard"     # "standard" | "mind2web"
 requests_soft_limit: 1000 # Prompts for confirmation if total API calls exceed this value
                           # Total calls = models × protocols × frameworks × tasks × max_steps
 
+# When selecting Hugging Face models, please make sure that there are available inference providers for the selected models.
+# Reffer to https://huggingface.co/inference/models to check if the model has inference providers.
 models:
-  # - id: "Qwen/Qwen2.5-7B-Instruct"
-  - id: "gpt-4o"
+  - id: "Qwen/Qwen2.5-7B-Instruct"
+  # - id: "gpt-4o"
   # - id: "meta-llama/Llama-3.3-70B-Instruct"
   # - id: "meta-llama/Llama-4-Scout-17B-16E-Instruct"
   # - id: "deepseek-ai/DeepSeek-V3.2"
