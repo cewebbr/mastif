@@ -120,9 +120,12 @@ python main.py recommend-csv logs/results-[experiment]-[timestamp].json
 MASTIF is not limited to one vendor. The runtime adapters support:
 
 - Hugging Face model IDs such as `meta-llama/Llama-3.3-70B-Instruct`
+  - *** IMPORTANT: Check model availability on Hugging Face before selecting a model to test: https://huggingface.co/inference/models ***
 - OpenAI models such as `gpt-4o`, `gpt-4o-mini`, `gpt-oss-*`
 - Anthropic models such as `claude-3-5-sonnet-20241022`
 - Ollama models using the local format `llama3.2:latest` or similar local names
+
+*** IMPORTANT: Service providers may remove models from their services. So, there is no garantee that a model you tested before will be available in a future replication of an experiment. ***
 
 Model entries in YAML may be plain strings or dictionaries with an optional tokenizer override:
 
@@ -139,17 +142,17 @@ models:
 
 MASTIF evaluates the same workflow across multiple framework implementations:
 
-- Lightweight 
+- **Lightweight** 
   - Smolagents
 
-- Role-based
+- **Role-based**
   - CrewAI
 
-- Pipeline-based
+- **Pipeline-based**
   - LangChain
   - LlamaIndex
 
-- Graph-based
+- **Graph-based**
   - LangGraph
   - SemanticKernel
 
